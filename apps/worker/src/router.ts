@@ -20,6 +20,7 @@ import {
   bandCounts,
   candidateDistribution,
   domainDetail,
+  domainSummary,
   headline,
   latestFullRun,
   leaderboard,
@@ -145,7 +146,15 @@ export async function route(request: Request, env: Env): Promise<Response> {
         null,
         2,
       ),
-      { status: 200, headers: { "content-type": "application/json; charset=utf-8" } },
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          // Two full-table COUNTs, unauthenticated. Thirty seconds at the edge
+          // keeps it a health check rather than a way to load the database.
+          "cache-control": "public, max-age=30",
+        },
+      },
     );
   }
 
@@ -300,10 +309,14 @@ export async function route(request: Request, env: Env): Promise<Response> {
 
     const detail = await domainDetail(env, apex);
     if (detail === null) {
-      return notFound(
+      const missing = notFound(
         `${apex} is not in the census yet. You can check it on the check page instead.`,
         chrome,
       );
+      // Cached briefly, so hammering one absent domain costs one read, not one per
+      // request. Short because a domain can enter the census at the next run.
+      missing.headers.set("cache-control", "public, max-age=300");
+      return missing;
     }
 
     return cacheable(
@@ -334,7 +347,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
       });
     }
 
-    const detail = await domainDetail(env, apex);
+    // One indexed read. The page needs checks and history; a badge needs neither.
+    const detail = await domainSummary(env, apex);
     const value =
       detail === null
         ? "not measured"

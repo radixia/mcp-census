@@ -285,7 +285,7 @@ export async function registryGrowth(env: Env): Promise<RegistryGrowthRow[]> {
   return results;
 }
 
-export interface DomainDetail {
+export interface DomainSummary {
   readonly apex: string;
   readonly universe: string;
   readonly score: number | null;
@@ -293,17 +293,27 @@ export interface DomainDetail {
   readonly assessed: number;
   readonly unassessed_reason: string | null;
   readonly run_id: number;
+  readonly scan_id: number;
   readonly finished_at: string | null;
   readonly methodology_version: string;
   readonly evidence_key: string | null;
+}
+
+export interface DomainDetail extends DomainSummary {
   readonly checks: Array<{ check_id: string; status: string; detail: string | null }>;
   readonly history: Array<{ run_id: number; score: number | null; finished_at: string | null }>;
 }
 
-export async function domainDetail(env: Env, apex: string): Promise<DomainDetail | null> {
-  const scan = await env.DB.prepare(
+/**
+ * A domain's newest complete scan, without its checks or history.
+ *
+ * One indexed read (`idx_scans_apex_run`). The badge needs nothing more, and it
+ * is the route most often embedded in someone else's page.
+ */
+export async function domainSummary(env: Env, apex: string): Promise<DomainSummary | null> {
+  return env.DB.prepare(
     `SELECT s.apex, d.universe, s.score, s.band, s.assessed, s.unassessed_reason,
-            s.run_id, s.evidence_key, r.finished_at, r.methodology_version
+            s.run_id, s.id AS scan_id, s.evidence_key, r.finished_at, r.methodology_version
        FROM scans s
        JOIN domains d ON d.apex = s.apex
        JOIN runs r ON r.id = s.run_id
@@ -312,32 +322,36 @@ export async function domainDetail(env: Env, apex: string): Promise<DomainDetail
       LIMIT 1`,
   )
     .bind(apex)
-    .first<Omit<DomainDetail, "checks" | "history">>();
+    .first<DomainSummary>();
+}
 
+/**
+ * Exactly three reads, whatever the domain: the summary, then its checks and its
+ * last thirty runs in one batch. The checks are read by primary key, since the
+ * summary already names the scan.
+ */
+export async function domainDetail(env: Env, apex: string): Promise<DomainDetail | null> {
+  const scan = await domainSummary(env, apex);
   if (scan === null) return null;
 
-  const [{ results: checks }, { results: history }] = await Promise.all([
+  const [checks, history] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT cr.check_id, cr.status, cr.detail
-         FROM check_results cr
-         JOIN scans s ON s.id = cr.scan_id
-        WHERE s.apex = ? AND s.run_id = ?
-        ORDER BY cr.check_id`,
-    )
-      .bind(apex, scan.run_id)
-      .all<{ check_id: string; status: string; detail: string | null }>(),
+      `SELECT check_id, status, detail FROM check_results WHERE scan_id = ? ORDER BY check_id`,
+    ).bind(scan.scan_id),
     env.DB.prepare(
       `SELECT s.run_id, s.score, r.finished_at
          FROM scans s JOIN runs r ON r.id = s.run_id
         WHERE s.apex = ? AND r.status = 'complete'
         ORDER BY s.run_id DESC
         LIMIT 30`,
-    )
-      .bind(apex)
-      .all<{ run_id: number; score: number | null; finished_at: string | null }>(),
+    ).bind(apex),
   ]);
 
-  return { ...scan, checks, history };
+  return {
+    ...scan,
+    checks: (checks?.results ?? []) as DomainDetail["checks"],
+    history: (history?.results ?? []) as DomainDetail["history"],
+  };
 }
 
 /** Recent debounced changes. Only confirmed ones are ever shown. */
