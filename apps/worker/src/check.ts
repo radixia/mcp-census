@@ -96,6 +96,10 @@ export function normaliseDomain(input: string): string | undefined {
     return undefined;
   }
   if (value.length > 253) return undefined;
+  // No top-level domain is numeric, so a numeric last label is an IP literal in
+  // some spelling (`169.254.169.254`, `127.1`). `/census/check` probes what this
+  // returns, and an address is not a domain anyone could be asking about.
+  if (/^\d+$/.test(value.slice(value.lastIndexOf(".") + 1))) return undefined;
   return value;
 }
 
