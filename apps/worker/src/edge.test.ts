@@ -147,7 +147,7 @@ describe("an overloaded database", () => {
 
   it("answers /census/check with 503 when KV refuses a write", async () => {
     const { env } = fakeEnv({ kvRefuses: true });
-    const response = await get("/census/check?domain=unknown-site.example", env);
+    const response = await get("/census/check?domain=unknown-site.example.com", env);
     expect(response.status).toBe(503);
   });
 });
@@ -173,8 +173,8 @@ describe("edge caching", () => {
 
   it("caches an absent domain's 404 too", async () => {
     const { env, calls } = fakeEnv({ scan: null });
-    expect((await get("/census/d/absent.example", env)).status).toBe(404);
-    expect((await get("/census/d/absent.example?x=1", env)).status).toBe(404);
+    expect((await get("/census/d/absent.example.org", env)).status).toBe(404);
+    expect((await get("/census/d/absent.example.org?x=1", env)).status).toBe(404);
     expect(calls.statements).toBe(1);
   });
 
@@ -296,5 +296,32 @@ describe("normaliseDomain refuses IP literals", () => {
     expect(normaliseDomain("example.com")).toBe("example.com");
     expect(normaliseDomain("1password.com")).toBe("1password.com");
     expect(normaliseDomain("https://www.123.co.uk/path")).toBe("123.co.uk");
+  });
+});
+
+describe("normaliseDomain refuses names that are not on the public internet", () => {
+  it.each([
+    "foo.internal",
+    "metadata.google.internal",
+    "printer.local",
+    "app.localhost",
+    "service.test",
+    "nothing.invalid",
+    "www.example",
+    "hidden.onion",
+    "router.home.arpa",
+    "10.in-addr.arpa",
+    "nas.lan",
+    "intranet.corp",
+    "box.home",
+  ])("refuses %s", (name) => {
+    expect(normaliseDomain(name)).toBeUndefined();
+  });
+
+  it("still accepts a real domain that merely contains such a word", () => {
+    expect(normaliseDomain("local.example.com")).toBe("local.example.com");
+    expect(normaliseDomain("internal.io")).toBe("internal.io");
+    expect(normaliseDomain("test.dev")).toBe("test.dev");
+    expect(normaliseDomain("arpa.org")).toBe("arpa.org");
   });
 });
