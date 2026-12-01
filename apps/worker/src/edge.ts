@@ -17,16 +17,29 @@
  * read on every request; now it maps to the same cached object.
  */
 
+import { resultsParams } from "./router.js";
+
 /** Seconds a client is asked to wait after an overload. D1's window is 10s. */
 export const RETRY_AFTER_SECONDS = 30;
 
 /**
- * Query parameters each route actually reads. Everything else is dropped from
- * the cache key, so it cannot be used to bust the cache. A path not listed here
- * reads no parameters at all.
+ * Query parameters each route actually reads, as the route reads them, in a
+ * fixed order. Everything else is dropped from the cache key, so it cannot be
+ * used to bust the cache, and so is a value the route would ignore (`letter=zz`,
+ * `offset=abc`). A path not listed here reads no parameters at all.
  */
-const ROUTE_PARAMS: Readonly<Record<string, readonly string[]>> = {
-  "/census/results": ["band", "letter", "offset", "universe"],
+const ROUTE_PARAMS: Readonly<
+  Record<string, (params: URLSearchParams) => ReadonlyArray<readonly [string, string | undefined]>>
+> = {
+  "/census/results": (params) => {
+    const { band, letter, offset, universe } = resultsParams(params);
+    return [
+      ["band", band],
+      ["letter", letter],
+      ["offset", offset > 0 ? String(offset) : undefined],
+      ["universe", universe],
+    ];
+  },
 };
 
 /**
@@ -41,9 +54,8 @@ export function cacheKeyFor(url: URL): string | undefined {
   if (url.pathname === "/census/check" && url.searchParams.has("domain")) return undefined;
 
   const key = new URL(url.pathname, url.origin);
-  for (const name of ROUTE_PARAMS[url.pathname] ?? []) {
-    const value = url.searchParams.get(name);
-    if (value !== null && value !== "") key.searchParams.set(name, value);
+  for (const [name, value] of ROUTE_PARAMS[url.pathname]?.(url.searchParams) ?? []) {
+    if (value !== undefined) key.searchParams.set(name, value);
   }
   return key.toString();
 }

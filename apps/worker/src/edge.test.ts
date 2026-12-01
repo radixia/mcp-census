@@ -235,6 +235,23 @@ describe("cacheKeyFor", () => {
     expect(key("/census/results?cb=9")).toBe("https://www.radixia.ai/census/results");
   });
 
+  it("keys a results filter by the value the route uses, not the raw string", () => {
+    // The router ignores a letter it does not recognise and an offset that is
+    // not plain digits. Keyed raw, `?letter=<random>` was `?s=<random>` again:
+    // a fresh D1 read per request for the unfiltered page.
+    const bare = key("/census/results");
+    expect(key("/census/results?letter=x7f3")).toBe(bare);
+    expect(key("/census/results?letter=%23%23")).toBe(bare);
+    expect(key("/census/results?offset=abc")).toBe(bare);
+    expect(key("/census/results?offset=0")).toBe(bare);
+    expect(key("/census/results?offset=1e3")).toBe(bare);
+    expect(key("/census/results?letter=A")).toBe(key("/census/results?letter=a"));
+    expect(key("/census/results?offset=0100")).toBe(key("/census/results?offset=100"));
+    expect(key("/census/results?offset=9223372036854775807")).toBe(
+      key("/census/results?offset=99999999999999999999"),
+    );
+  });
+
   it("refuses to share an on-demand check, but shares the empty form", () => {
     expect(key("/census/check?domain=example.com")).toBeUndefined();
     expect(key("/census/check")).toBe("https://www.radixia.ai/census/check");

@@ -83,9 +83,43 @@ export const MAX_RESULTS_OFFSET = 1_000_000;
  * A value past the bound is clamped rather than ignored, because it still means
  * "after the last row", and the honest answer to that is an empty page.
  */
-export function parseOffset(raw: string | null): number {
+function parseOffset(raw: string | null): number {
   if (raw === null || !/^\d+$/.test(raw)) return 0;
   return Math.min(Number(raw), MAX_RESULTS_OFFSET);
+}
+
+export interface ResultsParams {
+  readonly universe?: string;
+  readonly band?: string;
+  readonly letter?: string;
+  readonly offset: number;
+}
+
+/**
+ * The `/census/results` query string as the route uses it. Exported because the
+ * edge cache key must be built from these values, not the raw ones: a letter or
+ * offset the route ignores must not be a way to miss the cache.
+ */
+export function resultsParams(params: URLSearchParams): ResultsParams {
+  const param = (k: string) => {
+    const v = params.get(k);
+    return v === null || v === "" ? undefined : v;
+  };
+  const universe = param("universe");
+  const band = param("band");
+  // Lower-cased and length-checked so an arbitrary query string cannot widen
+  // the filter; anything else is simply ignored rather than erroring.
+  const rawLetter = param("letter")?.toLowerCase();
+  const letter =
+    rawLetter !== undefined && (rawLetter === "#" || /^[a-z]$/.test(rawLetter))
+      ? rawLetter
+      : undefined;
+  return {
+    ...(universe === undefined ? {} : { universe }),
+    ...(band === undefined ? {} : { band }),
+    ...(letter === undefined ? {} : { letter }),
+    offset: parseOffset(params.get("offset")),
+  };
 }
 
 function relative(pathname: string): string {
@@ -225,20 +259,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path === "/results") {
-    const param = (k: string) => {
-      const v = url.searchParams.get(k);
-      return v === null || v === "" ? undefined : v;
-    };
-    const universe = param("universe");
-    const band = param("band");
-    // Lower-cased and length-checked so an arbitrary query string cannot widen
-    // the filter; anything else is simply ignored rather than erroring.
-    const rawLetter = param("letter")?.toLowerCase();
-    const letter =
-      rawLetter !== undefined && (rawLetter === "#" || /^[a-z]$/.test(rawLetter))
-        ? rawLetter
-        : undefined;
-    const offset = parseOffset(url.searchParams.get("offset"));
+    const { universe, band, letter, offset } = resultsParams(url.searchParams);
 
     const filter = {
       ...(universe === undefined ? {} : { universe }),
