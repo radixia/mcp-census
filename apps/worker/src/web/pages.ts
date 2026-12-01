@@ -546,7 +546,11 @@ does not is a survey.</p>
 <p class="note">${
     total === 0
       ? "Nothing matches this combination."
-      : `Showing ${esc(from)}\u2013${esc(to)} of ${esc(total)} domains.`
+      : offset >= total
+        ? // A hand-edited offset, not a link we drew: say so rather than print a
+          // range that runs backwards.
+          `Nothing on this page: it is past the end of the ${esc(total)} domains.`
+        : `Showing ${esc(from)}\u2013${esc(to)} of ${esc(total)} domains.`
   }</p>
 
 <div class="scroll"><table>

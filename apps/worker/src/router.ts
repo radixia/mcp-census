@@ -68,6 +68,26 @@ function notFound(message: string, chrome: PageChrome): Response {
   );
 }
 
+/**
+ * The furthest `/census/results` will page. Two orders of magnitude past any
+ * population the census measures, and far inside the range D1 can bind.
+ */
+export const MAX_RESULTS_OFFSET = 1_000_000;
+
+/**
+ * The results offset, from a query-string value.
+ *
+ * `offset=9223372036854775807` used to reach D1 as 9.2e18 and come back as a
+ * 1101: `parseInt` accepted it and so did the `isFinite` check after it. Only
+ * plain decimal digits count now; anything else is ignored, like a bad `letter`.
+ * A value past the bound is clamped rather than ignored, because it still means
+ * "after the last row", and the honest answer to that is an empty page.
+ */
+export function parseOffset(raw: string | null): number {
+  if (raw === null || !/^\d+$/.test(raw)) return 0;
+  return Math.min(Number(raw), MAX_RESULTS_OFFSET);
+}
+
 function relative(pathname: string): string {
   const rest = pathname.slice(CENSUS_BASE_PATH.length);
   return rest === "" ? "/" : rest;
@@ -218,8 +238,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
       rawLetter !== undefined && (rawLetter === "#" || /^[a-z]$/.test(rawLetter))
         ? rawLetter
         : undefined;
-    const parsedOffset = Number.parseInt(url.searchParams.get("offset") ?? "0", 10);
-    const offset = Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0;
+    const offset = parseOffset(url.searchParams.get("offset"));
 
     const filter = {
       ...(universe === undefined ? {} : { universe }),
