@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { cacheKeyFor } from "./edge.js";
 import type { Env } from "./env.js";
 import { handle } from "./index.js";
-import { MAX_RESULTS_OFFSET } from "./router.js";
+import { MAX_RESULTS_OFFSET, resultsParams } from "./router.js";
 
 /**
  * `/census/results?offset=9223372036854775807` answered 1101 in production: the
@@ -89,5 +90,44 @@ describe("/census/results offset", () => {
     const html = await response.text();
     expect(html).not.toContain("Showing 1000000");
     expect(html).toContain(`past the end of the ${TOTAL} domains`);
+  });
+});
+
+describe("/census/results filters are a closed set", () => {
+  it("ignores a band or universe the census does not have", () => {
+    const params = resultsParams(new URLSearchParams("band=zzz&universe=xx"));
+    expect(params.band).toBeUndefined();
+    expect(params.universe).toBeUndefined();
+  });
+
+  it("keeps the bands and universes the page links to", () => {
+    const params = resultsParams(new URLSearchParams("band=Agent-ready&universe=D"));
+    expect(params.band).toBe("Agent-ready");
+    expect(params.universe).toBe("D");
+  });
+
+  it("gives an unknown filter the same cache key as no filter", () => {
+    const base = "https://www.radixia.ai/census/results";
+    expect(cacheKeyFor(new URL(`${base}?band=${crypto.randomUUID()}&universe=q`))).toBe(
+      cacheKeyFor(new URL(base)),
+    );
+  });
+});
+
+describe("a path that is not valid percent-encoding", () => {
+  it("is a 404 on a domain page, not an overload", async () => {
+    const { env } = fakeEnv();
+    const response = await handle(new Request("https://www.radixia.ai/census/d/%E0%A4%A"), env);
+    expect(response.status).toBe(404);
+  });
+
+  it("is an invalid badge, not an overload", async () => {
+    const { env } = fakeEnv();
+    const response = await handle(
+      new Request("https://www.radixia.ai/census/badge/%E0%A4%A.svg"),
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toContain("image/svg+xml");
   });
 });

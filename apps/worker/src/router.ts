@@ -31,11 +31,13 @@ import {
 } from "./queries.js";
 import { esc, type PageChrome } from "./web/layout.js";
 import {
+  BANDS,
   badgeSvg,
   changesPage,
   checkPage,
   domainPage,
   landingPage,
+  RESULT_UNIVERSES,
   RESULTS_PAGE_SIZE,
   resultsPage,
   staticPage,
@@ -105,8 +107,14 @@ export function resultsParams(params: URLSearchParams): ResultsParams {
     const v = params.get(k);
     return v === null || v === "" ? undefined : v;
   };
-  const universe = param("universe");
-  const band = param("band");
+  // Closed sets, like the letter below. A value the census does not have would
+  // match no row, and each distinct one used to cost an uncached D1 read.
+  const known = (k: string, allowed: readonly string[]) => {
+    const v = param(k);
+    return v !== undefined && allowed.includes(v) ? v : undefined;
+  };
+  const universe = known("universe", RESULT_UNIVERSES);
+  const band = known("band", BANDS);
   // Lower-cased and length-checked so an arbitrary query string cannot widen
   // the filter; anything else is simply ignored rather than erroring.
   const rawLetter = param("letter")?.toLowerCase();
@@ -120,6 +128,20 @@ export function resultsParams(params: URLSearchParams): ResultsParams {
     ...(letter === undefined ? {} : { letter }),
     offset: parseOffset(params.get("offset")),
   };
+}
+
+/**
+ * A path segment, percent-decoded, or `undefined` when it is not valid
+ * percent-encoding. `decodeURIComponent` throws on `%E0%A4%A`, and an uncaught
+ * throw here is answered as an overload: the wrong thing to tell a client whose
+ * request can never succeed.
+ */
+function decodeSegment(segment: string): string | undefined {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
 }
 
 function relative(pathname: string): string {
@@ -344,7 +366,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path.startsWith("/d/")) {
-    const apex = normaliseDomain(decodeURIComponent(path.slice(3)));
+    const apex = normaliseDomain(decodeSegment(path.slice(3)) ?? "");
     if (apex === undefined) return notFound("That is not a domain name we could parse.", chrome);
 
     const detail = await domainDetail(env, apex);
@@ -379,7 +401,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path.startsWith("/badge/") && path.endsWith(".svg")) {
-    const apex = normaliseDomain(decodeURIComponent(path.slice(7, -4)));
+    const apex = normaliseDomain(decodeSegment(path.slice(7, -4)) ?? "");
     if (apex === undefined) {
       return new Response(badgeSvg("mcp census", "invalid", "#9c2b2b"), {
         status: 400,

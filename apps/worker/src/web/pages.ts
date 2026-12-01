@@ -467,7 +467,17 @@ export const RESULTS_PAGE_SIZE = 100;
 const LETTERS = [..."abcdefghijklmnopqrstuvwxyz", "#"];
 
 /** Bands in narrative order, worst to best, with the unassessed bucket last. */
-const BANDS = ["Absent", "Text-only", "Discoverable", "Connectable", "Agent-ready", "unassessed"];
+export const BANDS = [
+  "Absent",
+  "Text-only",
+  "Discoverable",
+  "Connectable",
+  "Agent-ready",
+  "unassessed",
+];
+
+/** The universes the results page can filter on. */
+export const RESULT_UNIVERSES = ["R", "D"];
 
 export function resultsPage(data: {
   chrome?: PageChrome;
