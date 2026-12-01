@@ -20,6 +20,7 @@ import {
   bandCounts,
   candidateDistribution,
   domainDetail,
+  domainSummary,
   headline,
   latestFullRun,
   leaderboard,
@@ -30,11 +31,13 @@ import {
 } from "./queries.js";
 import { esc, type PageChrome } from "./web/layout.js";
 import {
+  BANDS,
   badgeSvg,
   changesPage,
   checkPage,
   domainPage,
   landingPage,
+  RESULT_UNIVERSES,
   RESULTS_PAGE_SIZE,
   resultsPage,
   staticPage,
@@ -65,6 +68,80 @@ function notFound(message: string, chrome: PageChrome): Response {
     }),
     { status: 404, headers: { "content-type": HTML } },
   );
+}
+
+/**
+ * The furthest `/census/results` will page. Two orders of magnitude past any
+ * population the census measures, and far inside the range D1 can bind.
+ */
+export const MAX_RESULTS_OFFSET = 1_000_000;
+
+/**
+ * The results offset, from a query-string value.
+ *
+ * `offset=9223372036854775807` used to reach D1 as 9.2e18 and come back as a
+ * 1101: `parseInt` accepted it and so did the `isFinite` check after it. Only
+ * plain decimal digits count now; anything else is ignored, like a bad `letter`.
+ * A value past the bound is clamped rather than ignored, because it still means
+ * "after the last row", and the honest answer to that is an empty page.
+ */
+function parseOffset(raw: string | null): number {
+  if (raw === null || !/^\d+$/.test(raw)) return 0;
+  return Math.min(Number(raw), MAX_RESULTS_OFFSET);
+}
+
+export interface ResultsParams {
+  readonly universe?: string;
+  readonly band?: string;
+  readonly letter?: string;
+  readonly offset: number;
+}
+
+/**
+ * The `/census/results` query string as the route uses it. Exported because the
+ * edge cache key must be built from these values, not the raw ones: a letter or
+ * offset the route ignores must not be a way to miss the cache.
+ */
+export function resultsParams(params: URLSearchParams): ResultsParams {
+  const param = (k: string) => {
+    const v = params.get(k);
+    return v === null || v === "" ? undefined : v;
+  };
+  // Closed sets, like the letter below. A value the census does not have would
+  // match no row, and each distinct one used to cost an uncached D1 read.
+  const known = (k: string, allowed: readonly string[]) => {
+    const v = param(k);
+    return v !== undefined && allowed.includes(v) ? v : undefined;
+  };
+  const universe = known("universe", RESULT_UNIVERSES);
+  const band = known("band", BANDS);
+  // Lower-cased and length-checked so an arbitrary query string cannot widen
+  // the filter; anything else is simply ignored rather than erroring.
+  const rawLetter = param("letter")?.toLowerCase();
+  const letter =
+    rawLetter !== undefined && (rawLetter === "#" || /^[a-z]$/.test(rawLetter))
+      ? rawLetter
+      : undefined;
+  return {
+    ...(universe === undefined ? {} : { universe }),
+    ...(band === undefined ? {} : { band }),
+    ...(letter === undefined ? {} : { letter }),
+    offset: parseOffset(params.get("offset")),
+  };
+}
+
+/**
+ * A path segment, percent-decoded, or `undefined` when it is not valid
+ * percent-encoding. `decodeURIComponent` throws on `%E0%A4%A`, and an uncaught
+ * throw here is answered as an overload: the wrong thing to tell a client whose
+ * request can never succeed.
+ */
+function decodeSegment(segment: string): string | undefined {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
 }
 
 function relative(pathname: string): string {
@@ -145,7 +222,15 @@ export async function route(request: Request, env: Env): Promise<Response> {
         null,
         2,
       ),
-      { status: 200, headers: { "content-type": "application/json; charset=utf-8" } },
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          // Two full-table COUNTs, unauthenticated. Thirty seconds at the edge
+          // keeps it a health check rather than a way to load the database.
+          "cache-control": "public, max-age=30",
+        },
+      },
     );
   }
 
@@ -196,21 +281,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path === "/results") {
-    const param = (k: string) => {
-      const v = url.searchParams.get(k);
-      return v === null || v === "" ? undefined : v;
-    };
-    const universe = param("universe");
-    const band = param("band");
-    // Lower-cased and length-checked so an arbitrary query string cannot widen
-    // the filter; anything else is simply ignored rather than erroring.
-    const rawLetter = param("letter")?.toLowerCase();
-    const letter =
-      rawLetter !== undefined && (rawLetter === "#" || /^[a-z]$/.test(rawLetter))
-        ? rawLetter
-        : undefined;
-    const parsedOffset = Number.parseInt(url.searchParams.get("offset") ?? "0", 10);
-    const offset = Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0;
+    const { universe, band, letter, offset } = resultsParams(url.searchParams);
 
     const filter = {
       ...(universe === undefined ? {} : { universe }),
@@ -295,15 +366,19 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path.startsWith("/d/")) {
-    const apex = normaliseDomain(decodeURIComponent(path.slice(3)));
+    const apex = normaliseDomain(decodeSegment(path.slice(3)) ?? "");
     if (apex === undefined) return notFound("That is not a domain name we could parse.", chrome);
 
     const detail = await domainDetail(env, apex);
     if (detail === null) {
-      return notFound(
+      const missing = notFound(
         `${apex} is not in the census yet. You can check it on the check page instead.`,
         chrome,
       );
+      // Cached briefly, so hammering one absent domain costs one read, not one per
+      // request. Short because a domain can enter the census at the next run.
+      missing.headers.set("cache-control", "public, max-age=300");
+      return missing;
     }
 
     return cacheable(
@@ -326,7 +401,7 @@ export async function route(request: Request, env: Env): Promise<Response> {
   }
 
   if (path.startsWith("/badge/") && path.endsWith(".svg")) {
-    const apex = normaliseDomain(decodeURIComponent(path.slice(7, -4)));
+    const apex = normaliseDomain(decodeSegment(path.slice(7, -4)) ?? "");
     if (apex === undefined) {
       return new Response(badgeSvg("mcp census", "invalid", "#9c2b2b"), {
         status: 400,
@@ -334,7 +409,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
       });
     }
 
-    const detail = await domainDetail(env, apex);
+    // One indexed read. The page needs checks and history; a badge needs neither.
+    const detail = await domainSummary(env, apex);
     const value =
       detail === null
         ? "not measured"

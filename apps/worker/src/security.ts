@@ -76,6 +76,12 @@ export function withSecurityHeaders(response: Response): Response {
     headers.set(name, value);
   }
   if (!SEARCH_INDEXING_ENABLED) headers.set("x-robots-tag", NOINDEX_HEADER);
+  // An error that set no caching rule of its own must not be kept by a browser
+  // or a proxy. The one error that is deliberately cacheable, an absent
+  // domain's 404, sets its own header and is left alone.
+  if (response.status >= 400 && !headers.has("cache-control")) {
+    headers.set("cache-control", "no-store");
+  }
 
   return new Response(response.body, {
     status: response.status,

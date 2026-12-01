@@ -467,7 +467,17 @@ export const RESULTS_PAGE_SIZE = 100;
 const LETTERS = [..."abcdefghijklmnopqrstuvwxyz", "#"];
 
 /** Bands in narrative order, worst to best, with the unassessed bucket last. */
-const BANDS = ["Absent", "Text-only", "Discoverable", "Connectable", "Agent-ready", "unassessed"];
+export const BANDS = [
+  "Absent",
+  "Text-only",
+  "Discoverable",
+  "Connectable",
+  "Agent-ready",
+  "unassessed",
+];
+
+/** The universes the results page can filter on. */
+export const RESULT_UNIVERSES = ["R", "D"];
 
 export function resultsPage(data: {
   chrome?: PageChrome;
@@ -546,7 +556,11 @@ does not is a survey.</p>
 <p class="note">${
     total === 0
       ? "Nothing matches this combination."
-      : `Showing ${esc(from)}\u2013${esc(to)} of ${esc(total)} domains.`
+      : offset >= total
+        ? // A hand-edited offset, not a link we drew: say so rather than print a
+          // range that runs backwards.
+          `Nothing on this page: it is past the end of the ${esc(total)} domains.`
+        : `Showing ${esc(from)}\u2013${esc(to)} of ${esc(total)} domains.`
   }</p>
 
 <div class="scroll"><table>

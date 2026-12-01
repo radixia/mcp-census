@@ -60,6 +60,10 @@ pnpm format      # apply safe fixes
 Requires Node ≥22 and pnpm. Homebrew's Node ships without corepack; `npm i -g pnpm`
 works.
 
+What CI and the Security workflow check, and how to load test a route before
+releasing it (never in CI, never against production), is in
+[docs/SECURITY-PROCESS.md](docs/SECURITY-PROCESS.md).
+
 ## Code of conduct
 
 By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).

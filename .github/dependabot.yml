@@ -1,0 +1,36 @@
+# Dependency updates, weekly. Until this existed a dependency moved only when
+# someone touched it, and the weekly CI cron was the only thing looking. The
+# dependency audit in CI says something is wrong; this opens the fix.
+#
+# `npm` is the right ecosystem for a pnpm workspace: Dependabot reads
+# pnpm-lock.yaml and the catalog in pnpm-workspace.yaml and updates both.
+#
+# Minor and patch updates are grouped into one pull request per ecosystem, so a
+# quiet week costs one review. Majors still arrive one per pull request: they
+# are the ones that break the probes, and each deserves its own CI run.
+#
+# Cooldown: a release is proposed only once it is a week old, in the spirit of
+# pnpm's minimumReleaseAge. Most malicious versions are pulled within days.
+# Security updates are not delayed by it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The workflows pin actions by version tag; this keeps those tags current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]

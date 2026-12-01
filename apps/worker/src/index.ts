@@ -1,6 +1,7 @@
 import { CENSUS_BASE_PATH, censusUrl, METHODOLOGY_VERSION } from "@mcp-census/core";
 
 import { consume, scheduled } from "./crawl.js";
+import { cached, unavailable } from "./edge.js";
 import type { CrawlMessage, Env } from "./env.js";
 import { route } from "./router.js";
 import { withSecurityHeaders } from "./security.js";
@@ -27,7 +28,11 @@ import { withSecurityHeaders } from "./security.js";
  * error paths, so no route can be added that forgets them — `X-Robots-Tag`
  * included, while search indexing is off.
  */
-export async function handle(request: Request, env?: Env): Promise<Response> {
+export async function handle(
+  request: Request,
+  env?: Env,
+  ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<Response> {
   const url = new URL(request.url);
 
   // Exactly `/census`, or something beneath `/census/`. `startsWith` alone also
@@ -71,7 +76,17 @@ export async function handle(request: Request, env?: Env): Promise<Response> {
     );
   }
 
-  return withSecurityHeaders(await route(request, env));
+  // Everything below reads D1, KV or R2, any of which can refuse under load. A
+  // throw here used to escape as an uncaught exception — a 1101 and nothing
+  // telling the client to back off. Now it is a 503 with Retry-After, and the
+  // error is still logged so Observability keeps seeing it.
+  const waitUntil = (promise: Promise<unknown>) => ctx?.waitUntil(promise);
+  try {
+    return withSecurityHeaders(await cached(request, () => route(request, env), waitUntil));
+  } catch (error) {
+    console.error("census: request failed", url.pathname, error);
+    return withSecurityHeaders(unavailable());
+  }
 }
 
 export default {
