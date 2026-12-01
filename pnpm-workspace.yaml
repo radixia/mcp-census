@@ -12,13 +12,13 @@ allowBuilds:
 # Single source of truth for tool versions across every workspace package.
 # Resolved 2026-08-04.
 catalog:
-  "@types/node": ^26.1.2
+  "@types/node": ^26.6.6
   typescript: ^7.0.2
   vitest: ^4.1.10
-  "@biomejs/biome": ^2.5.7
-  wrangler: ^4.118.0
-  "@cloudflare/vitest-pool-workers": ^0.20.1
-  "@cloudflare/workers-types": ^5.20260804.1
+  "@biomejs/biome": ^2.6.8
+  wrangler: ^4.167.0
+  "@cloudflare/vitest-pool-workers": ^0.23.0
+  "@cloudflare/workers-types": ^5.20261124.1
 
 minimumReleaseAgeExclude:
   - '@biomejs/biome@2.5.7'
