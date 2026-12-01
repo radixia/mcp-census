@@ -79,6 +79,27 @@ const unreachable = (apex: string): CheckOutcome =>
 const busy = (apex: string): CheckOutcome =>
   unassessed(apex, "unreachable", "A check of this domain is already running. Try again shortly.");
 
+/**
+ * Top-level labels reserved for private or special use (RFC 2606, RFC 6761,
+ * RFC 6762, RFC 7686, RFC 8375, RFC 9476) plus the ones private networks use by
+ * habit. None is delegated in the public root, so none can name a site to census.
+ */
+const NOT_PUBLIC_TLDS: ReadonlySet<string> = new Set([
+  "alt",
+  "arpa",
+  "corp",
+  "example",
+  "home",
+  "internal",
+  "intranet",
+  "invalid",
+  "lan",
+  "local",
+  "localhost",
+  "onion",
+  "test",
+]);
+
 /** Accepts what a person would type and returns a bare apex, or undefined. */
 export function normaliseDomain(input: string): string | undefined {
   let value = input.trim().toLowerCase();
@@ -101,7 +122,12 @@ export function normaliseDomain(input: string): string | undefined {
   // returns, and an address is not a domain anyone could be asking about.
   // Hex counts as numeric: the URL parser reads `0x7f.0x0.0x0.0x1` and
   // `127.0.0.0x1` as 127.0.0.1, because it decides "IPv4" from the last label.
-  if (/^(\d+|0x[0-9a-f]*)$/.test(value.slice(value.lastIndexOf(".") + 1))) return undefined;
+  const tld = value.slice(value.lastIndexOf(".") + 1);
+  if (/^(\d+|0x[0-9a-f]*)$/.test(tld)) return undefined;
+  // Nor is a name under a top-level label that never resolves on the public
+  // internet. `/census/check?domain=foo.internal` used to be accepted and held a
+  // request open for the whole probe timeout looking for a host that cannot exist.
+  if (NOT_PUBLIC_TLDS.has(tld)) return undefined;
   return value;
 }
 
