@@ -131,3 +131,16 @@ describe("a path that is not valid percent-encoding", () => {
     expect(response.headers.get("content-type")).toContain("image/svg+xml");
   });
 });
+
+describe("an error with no caching rule of its own", () => {
+  it.each([
+    ["GET", "/census/d/%E0%A4%A", 404],
+    ["GET", "/census/no-such-page", 404],
+    ["POST", "/census/results", 405],
+  ])("%s %s is %i and says no-store", async (method, path, status) => {
+    const { env } = fakeEnv();
+    const response = await handle(new Request(`https://www.radixia.ai${path}`, { method }), env);
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+});
