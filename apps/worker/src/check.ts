@@ -99,7 +99,9 @@ export function normaliseDomain(input: string): string | undefined {
   // No top-level domain is numeric, so a numeric last label is an IP literal in
   // some spelling (`169.254.169.254`, `127.1`). `/census/check` probes what this
   // returns, and an address is not a domain anyone could be asking about.
-  if (/^\d+$/.test(value.slice(value.lastIndexOf(".") + 1))) return undefined;
+  // Hex counts as numeric: the URL parser reads `0x7f.0x0.0x0.0x1` and
+  // `127.0.0.0x1` as 127.0.0.1, because it decides "IPv4" from the last label.
+  if (/^(\d+|0x[0-9a-f]*)$/.test(value.slice(value.lastIndexOf(".") + 1))) return undefined;
   return value;
 }
 

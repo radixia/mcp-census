@@ -242,12 +242,38 @@ describe("cacheKeyFor", () => {
 });
 
 describe("normaliseDomain refuses IP literals", () => {
-  it.each(["169.254.169.254", "127.0.0.1", "10.0.0.1", "127.1", "0x7f.1", "http://192.168.1.1/x"])(
-    "rejects %s",
-    (input) => {
-      expect(normaliseDomain(input)).toBeUndefined();
-    },
-  );
+  it.each([
+    "169.254.169.254",
+    "127.0.0.1",
+    "10.0.0.1",
+    "127.1",
+    "0x7f.1",
+    "http://192.168.1.1/x",
+    // Octal, decimal and hex spellings. A URL parser reads every one of these as
+    // an IPv4 address, including when only the last part is hex.
+    "0177.0.0.01",
+    "2130706433",
+    "0x7f000001",
+    "0x7f.0x0.0x0.0x1",
+    "127.0.0.0x1",
+    "10.0x1",
+    "1.0X1",
+    "a.0x",
+    // Bracketed and bare IPv6.
+    "[::1]",
+    "http://[::1]:8080/",
+    "[::ffff:169.254.169.254]",
+    "https://[fe80::1%25eth0]/",
+    "::1",
+  ])("rejects %s", (input) => {
+    expect(normaliseDomain(input)).toBeUndefined();
+  });
+
+  it("refuses a hex last label, but not one that merely starts with 0x", () => {
+    // A URL parser refuses to treat `example.0xa1b` as a hostname at all.
+    expect(normaliseDomain("example.0xa1b")).toBeUndefined();
+    expect(normaliseDomain("example.0xg")).toBe("example.0xg");
+  });
 
   it("still accepts ordinary and digit-bearing domains", () => {
     expect(normaliseDomain("example.com")).toBe("example.com");
