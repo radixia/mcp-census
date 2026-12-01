@@ -10,8 +10,7 @@ the Cloudflare-side checklist, is `docs/security.md` in `radixia/website`.
 | Check | Where | Catches |
 |---|---|---|
 | Lint, build, typecheck, tests, theme check | `ci.yml` | Probe logic that no longer compiles, a cache-key or route regression the Worker tests cover |
-| `pnpm audit --prod --audit-level high` | `ci.yml`, blocking | A high or critical advisory in what ships (Worker and CLI runtime dependencies) |
-| `pnpm audit --audit-level high` | `ci.yml`, report only | The same for dev tooling. Non-blocking because it failed when added: 13 high advisories, all under wrangler/miniflare (undici, sharp) and vitest/vite (vite, nanoid, source-map-js). Make it blocking once Dependabot has moved those forward |
+| `pnpm audit --audit-level high` | `ci.yml`, blocking | A dependency with a known high or critical advisory, in what ships and in the dev tooling alike. The tooling half failed when it was added (13 high, under wrangler/miniflare and vitest/vite) and was cleared by raising wrangler and vitest and pinning vite; see the `overrides` note in `pnpm-workspace.yaml` |
 | Dependabot, weekly, minor+patch grouped, 7-day cooldown | `.github/dependabot.yml` | The update that clears an advisory, for npm (pnpm) and for the actions |
 | gitleaks over the full history | `security.yml` | A credential committed, even one deleted later. Clean when added |
 | Semgrep (`p/typescript`, `p/javascript`, `p/owasp-top-ten`) | `security.yml` | Injection, unsafe sinks and similar in the Worker, core and scripts |

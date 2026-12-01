@@ -14,11 +14,19 @@ allowBuilds:
 catalog:
   "@types/node": ^26.1.2
   typescript: ^7.0.2
-  vitest: ^4.1.10
+  vitest: ^4.1.12
   "@biomejs/biome": ^2.5.7
-  wrangler: ^4.118.0
+  wrangler: ^4.169.1
   "@cloudflare/vitest-pool-workers": ^0.20.1
-  "@cloudflare/workers-types": ^5.20260804.1
+  "@cloudflare/workers-types": ^5.20261127.1
+
+# vitest accepts any vite from 6 to 8 and the lockfile had settled on 8.2.0, which
+# carries GHSA-587h-7wmj-h5pm (fixed in 8.2.4). Nothing here depends on vite
+# directly, so an override is the only way to move it. It is an exact version
+# because pnpm 10.34 resolved a range here (^8.2.4, >=8.2.4) back to 8.2.0.
+# Drop it once vitest itself requires a patched vite.
+overrides:
+  vite: 8.3.8
 
 minimumReleaseAgeExclude:
   - '@biomejs/biome@2.5.7'
