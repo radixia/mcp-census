@@ -34,7 +34,7 @@ jobs:
           # Nothing here pushes, so the token is not left in the checkout.
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
