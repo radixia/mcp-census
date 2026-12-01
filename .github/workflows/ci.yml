@@ -30,6 +30,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Nothing here pushes, so the token is not left in the checkout.
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v4
         with:
@@ -43,6 +46,20 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # Known advisories, high and critical only. Blocking for what ships: the
+      # Worker's and the CLI's runtime dependencies (--prod). The dev tree
+      # (wrangler/miniflare, vitest/vite) carried 13 high advisories when this
+      # was added, all in tooling that never reaches the deployed Worker or the
+      # published dataset, so that half reports without failing the run until
+      # Dependabot (.github/dependabot.yml) has moved those packages forward.
+      # Make it blocking by deleting continue-on-error once it passes.
+      - name: Dependency audit (runtime, blocking)
+        run: pnpm audit --prod --audit-level high
+
+      - name: Dependency audit (dev tooling, report only)
+        run: pnpm audit --audit-level high
+        continue-on-error: true
 
       # Lint before the slow steps: a formatting failure should not cost a full
       # test run to discover.
