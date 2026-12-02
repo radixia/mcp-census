@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { normaliseDomain } from "./check.js";
-import { cacheKeyFor, RETRY_AFTER_SECONDS } from "./edge.js";
+import { cacheKeyFor, RETRY_AFTER_SECONDS, STORED_CACHE_CONTROL } from "./edge.js";
 import type { Env } from "./env.js";
 import { handle } from "./index.js";
 import { SECURITY_HEADERS } from "./security.js";
@@ -82,11 +82,28 @@ function fakeEnv(opts: { overloaded?: boolean; kvRefuses?: boolean; scan?: objec
 /**
  * A Cache API stand-in, no more permissive than the real one: it refuses to
  * store under anything but a GET, as `cache.put` does.
+ *
+ * And no more faithful to our headers than the real one. On 2026-12-02 every hit
+ * in production came back with `max-age=14400` where 30, 300, 600 or 3600 had
+ * been stored: the zone's Browser Cache TTL (four hours) replaces a shorter
+ * max-age on what the cache hands back. The first version of this fake returned
+ * the stored headers untouched, so 229 tests passed over it.
  */
+const ZONE_BROWSER_TTL = 14_400;
+
 class FakeCache {
   readonly store = new Map<string, Response>();
   async match(request: Request): Promise<Response | undefined> {
-    return this.store.get(request.url)?.clone();
+    const stored = this.store.get(request.url)?.clone();
+    if (stored === undefined) return undefined;
+    const headers = new Headers(stored.headers);
+    const cc = headers.get("cache-control") ?? "";
+    const maxAge = Number(/\bmax-age=(\d+)/.exec(cc)?.[1] ?? 0);
+    if (maxAge < ZONE_BROWSER_TTL) {
+      headers.set("cache-control", cc.replace(/\bmax-age=\d+/, `max-age=${ZONE_BROWSER_TTL}`));
+    }
+    headers.set("cf-cache-status", "HIT");
+    return new Response(stored.body, { status: stored.status, headers });
   }
   async put(request: Request, response: Response): Promise<void> {
     if (request.method !== "GET") throw new TypeError("Cannot cache response to non-GET request.");
@@ -194,6 +211,29 @@ describe("edge caching", () => {
     expect(hit.headers.get("content-security-policy")).toBe(
       SECURITY_HEADERS["content-security-policy"],
     );
+  });
+
+  it.each([
+    ["/census/health", {}],
+    ["/census/badge/example.com.svg", {}],
+    ["/census/d/example.com", {}],
+    ["/census/results", {}],
+    ["/census/d/absent.example.org", { scan: null }],
+  ])("tells the client the same lifetime on a hit as on a miss: %s", async (path, opts) => {
+    const { env } = fakeEnv(opts);
+    const miss = await get(path, env);
+    const hit = await get(path, env);
+    expect(miss.headers.get("cache-control")).toMatch(/\bmax-age=\d+/);
+    expect(hit.headers.get("cf-cache-status")).toBe("HIT");
+    expect(hit.headers.get("cache-control")).toBe(miss.headers.get("cache-control"));
+  });
+
+  it("keeps its bookkeeping header out of what the client sees", async () => {
+    const { env } = fakeEnv();
+    const miss = await get("/census/badge/example.com.svg", env);
+    const hit = await get("/census/badge/example.com.svg", env);
+    expect(miss.headers.has(STORED_CACHE_CONTROL)).toBe(false);
+    expect(hit.headers.has(STORED_CACHE_CONTROL)).toBe(false);
   });
 
   it("never caches an on-demand check", async () => {
