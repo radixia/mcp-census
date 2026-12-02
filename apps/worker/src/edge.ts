@@ -23,6 +23,41 @@ import { resultsParams } from "./router.js";
 export const RETRY_AFTER_SECONDS = 30;
 
 /**
+ * Where a stored response keeps the `Cache-Control` its route chose.
+ *
+ * What `cache.match` hands back does not carry it. On 2026-12-02, the day this
+ * went live, every hit came out with `max-age=14400` where the route had said
+ * 30, 300, 600 or 3600: the zone's Browser Cache TTL (four hours) replaces a
+ * shorter max-age on anything read from the cache, while a response the Worker
+ * renders passes through untouched. So a visitor's browser was told to keep a
+ * page for four hours if it happened to be served a hit, and ten minutes if not.
+ *
+ * The edge lifetime was never wrong: the entry is stored under the route's own
+ * header and expired on time. Only the copy sent to the client was. Hence a
+ * second header the zone setting does not know about, put back on the way out.
+ */
+export const STORED_CACHE_CONTROL = "x-census-cache-control";
+
+/** The copy that goes into the cache: the response plus a note of its own header. */
+function forStorage(response: Response): Response {
+  const copy = response.clone();
+  const headers = new Headers(copy.headers);
+  headers.set(STORED_CACHE_CONTROL, headers.get("cache-control") ?? "");
+  return new Response(copy.body, { status: copy.status, headers });
+}
+
+/** A hit, with the route's `Cache-Control` restored and the note removed. */
+function fromStorage(hit: Response): Response {
+  const headers = new Headers(hit.headers);
+  const chosen = headers.get(STORED_CACHE_CONTROL);
+  // An entry written before this existed has no note. It is served as it comes
+  // and is gone within the hour, which is the longest any route asks for.
+  if (chosen !== null && chosen !== "") headers.set("cache-control", chosen);
+  headers.delete(STORED_CACHE_CONTROL);
+  return new Response(hit.body, { status: hit.status, headers });
+}
+
+/**
  * Query parameters each route actually reads, as the route reads them, in a
  * fixed order. Everything else is dropped from the cache key, so it cannot be
  * used to bust the cache, and so is a value the route would ignore (`letter=zz`,
@@ -99,11 +134,11 @@ export async function cached(
   const keyRequest = new Request(key, { method: "GET" });
 
   const hit = await cache.match(keyRequest).catch(() => undefined);
-  if (hit !== undefined) return forMethod(hit, request.method);
+  if (hit !== undefined) return forMethod(fromStorage(hit), request.method);
 
   const response = await render();
   if (storable(response)) {
-    waitUntil(cache.put(keyRequest, response.clone()).catch(() => {}));
+    waitUntil(cache.put(keyRequest, forStorage(response)).catch(() => {}));
   }
   return forMethod(response, request.method);
 }
