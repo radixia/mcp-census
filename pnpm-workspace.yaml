@@ -25,8 +25,14 @@ catalog:
 # directly, so an override is the only way to move it. It is an exact version
 # because pnpm 10.34 resolved a range here (^8.2.4, >=8.2.4) back to 8.2.0.
 # Drop it once vitest itself requires a patched vite.
+#
+# miniflare (under wrangler) pins ws 8.21.0, which carries GHSA-37g9-w4hg-h9qr
+# (fixed in 8.23.0); wrangler 4.170.0 still ships that miniflare. ws only backs
+# local dev and the Workers test pool, never the deployed Worker. Drop it once
+# miniflare requires a patched ws.
 overrides:
   vite: 8.3.8
+  ws: 8.23.0
 
 minimumReleaseAgeExclude:
   - '@biomejs/biome@2.5.7'
