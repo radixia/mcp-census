@@ -27,12 +27,19 @@ catalog:
 # Drop it once vitest itself requires a patched vite.
 #
 # miniflare (under wrangler) pins ws 8.21.0, which carries GHSA-37g9-w4hg-h9qr
-# (fixed in 8.23.0); wrangler 4.170.0 still ships that miniflare. ws only backs
+# (fixed in 8.23.0); wrangler 4.170.0 still ships that miniflare. 8.23.0 in turn
+# carries GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (fixed in 8.23.2), and
+# GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (fixed in 8.23.4). ws only backs
 # local dev and the Workers test pool, never the deployed Worker. Drop it once
 # miniflare requires a patched ws.
+#
+# semver arrives through miniflare's sharp, and the lockfile had settled on
+# 7.8.5, which carries GHSA-rfgr-cjwv-66j6 (moderate, fixed in 7.8.6). Drop it
+# once sharp requires a patched semver.
 overrides:
   vite: 8.3.8
-  ws: 8.23.0
+  ws: 8.23.4
+  semver: 7.8.6
 
 minimumReleaseAgeExclude:
   - '@biomejs/biome@2.5.7'
