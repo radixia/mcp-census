@@ -35,7 +35,7 @@ import {
 
 import { sleep, workerFetch } from "./adapters.js";
 import type { Env } from "./env.js";
-import { loadOptOuts } from "./store.js";
+import { isOptedOut, loadOptOuts, notOptedOut } from "./store.js";
 
 const CACHE_TTL_SECONDS = 3600;
 
@@ -191,7 +191,7 @@ async function fromCensus(env: Env, apex: string): Promise<CheckOutcome | null> 
   const scan = await env.DB.prepare(
     `SELECT s.id, s.score, s.band, s.assessed, s.unassessed_reason
        FROM scans s JOIN runs r ON r.id = s.run_id
-      WHERE s.apex = ? AND r.status = 'complete'
+      WHERE s.apex = ? AND r.status = 'complete' AND ${notOptedOut("s.apex")}
       ORDER BY s.run_id DESC LIMIT 1`,
   )
     .bind(apex)
@@ -281,6 +281,12 @@ export const QUICK_PROBE_REQUESTS =
 export async function runCheck(env: Env, apex: string): Promise<CheckOutcome> {
   const known = await fromCensus(env, apex);
   if (known !== null) return known;
+
+  // Before the cache as well as the probe: a quick check stored before the
+  // opt-out arrived would otherwise be served for the rest of its hour.
+  if (await isOptedOut(env, apex)) {
+    return unassessed(apex, "opted_out", "The owner of this domain opted out of the census.");
+  }
 
   // The version is in the key on purpose. Without it, a bump to the methodology
   // leaves results measured under the old one being served as current for the
