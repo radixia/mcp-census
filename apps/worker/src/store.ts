@@ -233,3 +233,32 @@ export async function loadOptOuts(env: Env): Promise<Set<string>> {
   const { results } = await env.DB.prepare(`SELECT apex FROM optouts`).all<{ apex: string }>();
   return new Set(results.map((r) => r.apex.toLowerCase()));
 }
+
+/**
+ * SQL that is true when a domain has not opted out. The one definition, shared by
+ * every public read and by the crawl plan.
+ *
+ * An entry in `optouts` covers its subdomains, as `assertNotOptedOut` does. The
+ * suffix is compared with SUBSTR rather than LIKE, where a `_` in an entry would
+ * match any character.
+ *
+ * `apex` is a column reference written in our own source, never input. Qualify it
+ * with its table: a bare `apex` would resolve to the subquery's own column.
+ */
+export function notOptedOut(apex: `${string}.apex`): string {
+  return `(NOT EXISTS (SELECT 1 FROM domains od
+                        WHERE od.apex = ${apex} AND od.opted_out_at IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM optouts oo
+                        WHERE LOWER(${apex}) = LOWER(oo.apex)
+                           OR SUBSTR(LOWER(${apex}), -(LENGTH(oo.apex) + 1)) = '.' || LOWER(oo.apex)))`;
+}
+
+/** Whether one domain has opted out, including one the census never measured. */
+export async function isOptedOut(env: Env, apex: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS hit FROM (SELECT ? AS apex) q WHERE NOT ${notOptedOut("q.apex")}`,
+  )
+    .bind(apex)
+    .first<{ hit: number }>();
+  return row !== null;
+}

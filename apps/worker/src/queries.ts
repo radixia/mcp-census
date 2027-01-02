@@ -8,6 +8,7 @@
  */
 
 import type { Env } from "./env.js";
+import { notOptedOut } from "./store.js";
 
 export interface LatestRun {
   readonly id: number;
@@ -151,7 +152,7 @@ export interface ResultsFilter {
  * that runs off the end, which is worse than no pagination.
  */
 function resultsWhere(runId: number, f: ResultsFilter): { sql: string; binds: unknown[] } {
-  const clauses = ["s.run_id = ?"];
+  const clauses = ["s.run_id = ?", notOptedOut("s.apex")];
   const binds: unknown[] = [runId];
 
   if (f.universe !== undefined) {
@@ -317,7 +318,7 @@ export async function domainSummary(env: Env, apex: string): Promise<DomainSumma
        FROM scans s
        JOIN domains d ON d.apex = s.apex
        JOIN runs r ON r.id = s.run_id
-      WHERE s.apex = ? AND r.status = 'complete'
+      WHERE s.apex = ? AND r.status = 'complete' AND ${notOptedOut("s.apex")}
       ORDER BY s.run_id DESC
       LIMIT 1`,
   )
@@ -369,9 +370,10 @@ export async function recentChanges(
   }>
 > {
   const { results } = await env.DB.prepare(
-    `SELECT apex, check_id, from_status, to_status, confirmed_at, category
-       FROM status_changes
-      ORDER BY confirmed_at DESC
+    `SELECT c.apex, c.check_id, c.from_status, c.to_status, c.confirmed_at, c.category
+       FROM status_changes c
+      WHERE ${notOptedOut("c.apex")}
+      ORDER BY c.confirmed_at DESC
       LIMIT ?`,
   )
     .bind(limit)
