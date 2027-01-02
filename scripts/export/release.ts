@@ -17,14 +17,23 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+
+import { isWithinApex } from "@mcp-census/core";
+
+/** Defaults hold from any directory; paths passed by hand stay relative to the current one. */
+const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 const { values } = parseArgs({
   options: {
     jsonl: { type: "string" },
     date: { type: "string" },
-    out: { type: "string", default: "../data/releases" },
-    universe: { type: "string", default: "../data/universe/R-registry-2026-08-05.csv" },
+    out: { type: "string", default: fromHere("../../data/releases") },
+    universe: {
+      type: "string",
+      default: fromHere("../../data/universe/R-registry-2026-08-05.csv"),
+    },
   },
   allowPositionals: true,
 });
@@ -65,10 +74,24 @@ function eraOf(row: Row): string {
   return typeof era === "string" ? era : "";
 }
 
+/** An unreadable list throws: a release cut without it would name people who opted out. */
+async function loadOptOuts(): Promise<string[]> {
+  const text = await readFile(fromHere("../../data/optouts.txt"), "utf8");
+  return text
+    .split("\n")
+    .map((line) => line.replace(/#.*$/, "").trim())
+    .filter((line) => line !== "");
+}
+
 async function main(): Promise<void> {
   if (values.jsonl === undefined || values.date === undefined) {
     throw new Error("pass --jsonl <file> --date YYYY-MM-DD");
   }
+
+  const optOuts = await loadOptOuts();
+  const isOptedOut = (name: string) => optOuts.some((entry) => isWithinApex(name, entry));
+  // Distinct names, whichever file they came from. Only the count is published.
+  const removed = new Set<string>();
 
   const dir = join(values.out as string, values.date);
   await mkdir(dir, { recursive: true });
@@ -80,6 +103,10 @@ async function main(): Promise<void> {
     if (line.trim() === "") continue;
     try {
       const row = JSON.parse(line) as Row;
+      if (row.apex !== undefined && isOptedOut(row.apex)) {
+        removed.add(row.apex.toLowerCase());
+        continue;
+      }
       if (row.apex !== undefined && !seen.has(row.apex)) {
         seen.add(row.apex);
         rows.push(row);
@@ -256,7 +283,16 @@ COPY (SELECT * FROM read_csv_auto('census.csv', header=true))
   // --- the universe, copied in so the release is self-contained ------------
   try {
     const universe = await readFile(values.universe as string, "utf8");
-    await writeFile(join(dir, "universe.csv"), universe, "utf8");
+    const kept = universe.split("\n").filter((line) => {
+      // Any column, so the filter does not depend on where `apex` sits.
+      const name = line
+        .split(",")
+        .map((field) => field.replaceAll('"', "").trim())
+        .find(isOptedOut);
+      if (name !== undefined) removed.add(name.toLowerCase());
+      return name === undefined;
+    });
+    await writeFile(join(dir, "universe.csv"), kept.join("\n"), "utf8");
   } catch {
     process.stderr.write("warning: could not copy the universe file\n");
   }
@@ -275,6 +311,7 @@ from the live site, and noted.
 | Domains | ${rows.length} |
 | Assessed | ${assessed.length} |
 | Not assessable | ${rows.length - assessed.length} |
+| Removed on opt-out | ${removed.size} |
 | Methodology | \`${summary.methodologyVersion}\` |
 | Candidate set | \`${summary.candidatesVersion}\` |
 

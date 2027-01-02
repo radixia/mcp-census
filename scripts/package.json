@@ -6,6 +6,7 @@
   "description": "One-off analysis and pilot runners. Not part of the published pipeline.",
   "scripts": {
     "pilot": "node pilot/run.ts",
+    "test": "node --test \"**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "tsc -p tsconfig.json --noEmit"
   },
