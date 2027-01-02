@@ -23,7 +23,14 @@ import { dohResolveTxt, sleep, workerFetch } from "./adapters.js";
 import { computeAggregates, computeDeltas } from "./deltas.js";
 import type { CrawlMessage, Env } from "./env.js";
 import { bundleRunEvidence, runEvidenceBackfill } from "./evidence-backfill.js";
-import { closeRun, loadOptOuts, openRun, persistScan, persistUnreachable } from "./store.js";
+import {
+  closeRun,
+  loadOptOuts,
+  notOptedOut,
+  openRun,
+  persistScan,
+  persistUnreachable,
+} from "./store.js";
 
 /**
  * Upper bounds on a night's work.
@@ -68,11 +75,11 @@ async function selectDomains(
   limit: number,
 ): Promise<{ domains: string[]; available: number }> {
   const from = full
-    ? `FROM domains d WHERE d.opted_out_at IS NULL AND d.source = 'universe'`
+    ? `FROM domains d WHERE ${notOptedOut("d.apex")} AND d.source = 'universe'`
     : // The watchlist: anything that has ever shown a discovery signal, plus the
       // conference cohort, which is small and always worth being current on.
       `FROM domains d
-        WHERE d.opted_out_at IS NULL
+        WHERE ${notOptedOut("d.apex")}
           AND d.source = 'universe'
           AND (d.universe = 'D' OR EXISTS (
                 SELECT 1 FROM scans s

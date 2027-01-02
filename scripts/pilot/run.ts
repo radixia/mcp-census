@@ -15,6 +15,7 @@
 
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
@@ -28,14 +29,17 @@ import {
 
 import { nodeFetch, nodeResolveTxt, sleep } from "./node-adapters.ts";
 
+/** Defaults hold from any directory; paths passed by hand stay relative to the current one. */
+const fromHere = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
 const { values } = parseArgs({
   options: {
     input: { type: "string" },
     domains: { type: "string" },
     limit: { type: "string" },
     concurrency: { type: "string" },
-    out: { type: "string", default: "out/pilot" },
-    optouts: { type: "string", default: "data/optouts.txt" },
+    out: { type: "string", default: fromHere("../out/pilot") },
+    optouts: { type: "string", default: fromHere("../../data/optouts.txt") },
     // Skip apexes already present in the out dir's results.jsonl. The JSONL is
     // the authoritative cumulative record; the CSV and summary a resumed run
     // writes cover only that run's freshly-probed rows.
@@ -45,18 +49,15 @@ const { values } = parseArgs({
   allowPositionals: true,
 });
 
+/** An unreadable list throws: crawling without it would probe people who opted out. */
 async function loadOptOuts(path: string): Promise<Set<string>> {
-  try {
-    const text = await readFile(path, "utf8");
-    return new Set(
-      text
-        .split("\n")
-        .map((line) => line.replace(/#.*$/, "").trim().toLowerCase())
-        .filter((line) => line !== ""),
-    );
-  } catch {
-    return new Set();
-  }
+  const text = await readFile(path, "utf8");
+  return new Set(
+    text
+      .split("\n")
+      .map((line) => line.replace(/#.*$/, "").trim().toLowerCase())
+      .filter((line) => line !== ""),
+  );
 }
 
 async function loadDomains(): Promise<string[]> {
